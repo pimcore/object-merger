@@ -213,11 +213,15 @@ export const useObjectMergerData = ({ selectedMergerObjects, objectDataRegistry,
       const mainItem = formattedDataMain.find(item => item.fieldPath === fieldItem.fieldPath)
       const targetItem = formattedDataTarget.find(item => item.fieldPath === fieldItem.fieldPath)
 
-      if (!isEqual(mainItem?.fieldValue, targetItem?.fieldValue)) {
+      if (!isEqual(mainItem?.fieldValue, targetItem?.fieldValue) && fieldItem.fieldData?.noteditable !== true) {
         const fieldPath = !isEmptyValue(fieldItem?.fieldPath) ? fieldItem?.fieldPath : fieldItem?.fieldData.name
 
-        const getMainValue = get(versions[mainKey], fieldPath)
-        const mainValue = !isUndefined(getMainValue) ? getMainValue : null
+        const mainValue = get(versions[mainKey], fieldPath)
+
+        // An empty source value would blank the target; it can still be copied field by field
+        if (isEmptyValue(mainValue)) {
+          return
+        }
 
         setWith(updatedTargetData as object, fieldPath as string, mainValue, Object)
 
