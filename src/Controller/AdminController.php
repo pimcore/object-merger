@@ -100,6 +100,32 @@ class AdminController extends UserAwareController
         return $object instanceof Concrete && ($object->isAllowed('save') || $object->isAllowed('publish'));
     }
 
+    private function shouldSaveAsVersionOnly(Concrete $object): bool
+    {
+        return $object->isPublished() && !$object->isAllowed('publish');
+    }
+
+    /**
+     * Persists the merged object. A published object is only stored as a new version
+     * if the user is not allowed to publish, like the object save of the Admin UI.
+     *
+     * @return bool true if the merged data was stored as a version only
+     *
+     * @throws \Exception
+     */
+    private function persistMergedObject(Concrete $object): bool
+    {
+        if ($this->shouldSaveAsVersionOnly($object)) {
+            $object->saveVersion(true, true);
+
+            return true;
+        }
+
+        $object->save();
+
+        return false;
+    }
+
     /**
      * Generates a diff for the given two object ids.
      *
@@ -302,7 +328,7 @@ class AdminController extends UserAwareController
                 $object->setValue($key, $value);
             }
         }
-        $object->save();
+        $versionOnly = $this->persistMergedObject($object);
 
         $postMergeEvent = new GenericEvent($this, [
             'targetId' => $object->getId(),
@@ -311,6 +337,11 @@ class AdminController extends UserAwareController
 
         $this->eventDispatcher->dispatch($postMergeEvent, 'plugin.ObjectMerger.postMerge');
 
-        return $this->jsonResponse(['success' => true, 'targetId' => $object->getId(), 'sourceId' => $request->request->getInt('sourceId')]);
+        return $this->jsonResponse([
+            'success' => true,
+            'targetId' => $object->getId(),
+            'sourceId' => $request->request->getInt('sourceId'),
+            'versionOnly' => $versionOnly,
+        ]);
     }
 }
