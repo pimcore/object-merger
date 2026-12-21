@@ -97,6 +97,15 @@ class AdminController extends UserAwareController
     }
 
     /**
+     * A published object must not be changed by a user without the publish permission;
+     * the merge is stored as a new version instead (same as DataObjectController::saveAction()).
+     */
+    private function mustSaveAsVersion(Concrete $object): bool
+    {
+        return $object->isPublished() && !$object->isAllowed('publish');
+    }
+
+    /**
      * Generates a diff for the given two object ids.
      */
     #[Route('/diff')]
@@ -272,6 +281,12 @@ class AdminController extends UserAwareController
         ]);
         $this->eventDispatcher->dispatch($preMergeEvent, 'plugin.ObjectMerger.preMerge');
 
+        $saveAsVersion = $this->mustSaveAsVersion($object);
+        if ($saveAsVersion) {
+            // apply the merge on top of the latest version so that unpublished draft changes are kept
+            $object = $this->getLatestVersion($object);
+        }
+
         $objectData = [];
 
         foreach ($attributes as $att) {
@@ -294,7 +309,11 @@ class AdminController extends UserAwareController
                 $object->setValue($key, $value);
             }
         }
-        $object->save();
+        if ($saveAsVersion) {
+            $object->saveVersion(true, true, null, false);
+        } else {
+            $object->save();
+        }
 
         $postMergeEvent = new GenericEvent($this, [
             'targetId' => $object->getId(),
@@ -303,6 +322,11 @@ class AdminController extends UserAwareController
 
         $this->eventDispatcher->dispatch($postMergeEvent, 'plugin.ObjectMerger.postMerge');
 
-        return $this->jsonResponse(['success' => true, 'targetId' => $object->getId(), 'sourceId' => ParameterBagHelper::getInt($request->request, 'sourceId')]);
+        return $this->jsonResponse([
+            'success' => true,
+            'targetId' => $object->getId(),
+            'sourceId' => ParameterBagHelper::getInt($request->request, 'sourceId'),
+            'savedAsVersion' => $saveAsVersion,
+        ]);
     }
 }
